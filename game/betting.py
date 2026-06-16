@@ -20,7 +20,7 @@ class BettingState:
         folded: bool,
         contributions: list[int],
         street_contrib: list[int] | None = None,
-        actions_this_street: int = 0,
+        acted: list[bool] | None = None,
     ):
         self.pot = pot
         self.street = street
@@ -31,7 +31,10 @@ class BettingState:
         self.street_contrib = (
             street_contrib if street_contrib is not None else list(contributions)
         )
-        self.actions_this_street = actions_this_street
+        # Whether each player has voluntarily acted at the current bet level
+        # this street. Forced blind posts do not count as acting -- this is
+        # what preserves the big blind's preflop "option" to raise a call.
+        self.acted = acted if acted is not None else [False, False]
 
     @classmethod
     def initial(cls) -> "BettingState":
@@ -44,6 +47,7 @@ class BettingState:
             folded=False,
             contributions=[SMALL_BLIND, BIG_BLIND],
             street_contrib=[SMALL_BLIND, BIG_BLIND],
+            acted=[False, False],
         )
 
     def _to_call(self) -> int:
@@ -78,8 +82,8 @@ class BettingState:
             new.contributions[self.to_act] += to_call
             new.street_contrib[self.to_act] += to_call
             new.pot += to_call
+            new.acted[self.to_act] = True
             new.to_act = 1 - self.to_act
-            new.actions_this_street += 1
             return new
         if action == "raise":
             amount = self._to_call() + self._bet_size()
@@ -87,8 +91,10 @@ class BettingState:
             new.street_contrib[self.to_act] += amount
             new.pot += amount
             new.raises_this_street += 1
+            # A raise reopens the decision for the opponent.
+            new.acted = [False, False]
+            new.acted[self.to_act] = True
             new.to_act = 1 - self.to_act
-            new.actions_this_street += 1
             return new
         raise ValueError(f"unknown action: {action}")
 
@@ -102,12 +108,14 @@ class BettingState:
             folded=self.folded,
             contributions=list(self.contributions),
             street_contrib=[0, 0],
+            acted=[False, False],
         )
 
     def is_betting_closed(self) -> bool:
-        """True once at least one action has been taken this street and
-        contributions are matched (i.e. the last action was a call/check)."""
+        """True once both players have acted at the current bet level and
+        their contributions this street are matched."""
         return (
-            self.actions_this_street > 0
-            and self.street_contrib[0] == self.street_contrib[1]
+            self.street_contrib[0] == self.street_contrib[1]
+            and self.acted[0]
+            and self.acted[1]
         )
