@@ -1,5 +1,5 @@
 from game.betting import BettingState
-from game.game_tree import GameState
+from game.game_tree import GameState, first_to_act
 
 
 def card(rank: int, suit: int) -> int:
@@ -102,3 +102,29 @@ def test_max_raise_cap_then_call():
     assert state.utility(0) == 10
     assert state.utility(1) == -10
     assert state.utility(0) + state.utility(1) == 0
+
+
+def test_first_to_act_after_each_street_transition():
+    # Preflop: button (0) acts first. Postflop streets: big blind (1) acts first.
+    assert first_to_act(0) == 0
+    assert first_to_act(1) == 1
+    assert first_to_act(2) == 1
+    assert first_to_act(3) == 1
+
+    hole = [[card(12, 0), card(12, 1)], [card(5, 0), card(0, 1)]]
+    board = [card(8, 2), card(3, 0), card(10, 3), card(1, 2), card(6, 0)]
+    state = new_state(hole)
+    assert state.to_act == first_to_act(0)
+
+    state = state.apply_action("call").apply_action("call")  # -> flop
+    assert state.is_chance_node()
+    state = state.deal_cards(board[:3])
+    assert state.to_act == first_to_act(state.betting.street) == 1
+
+    state = state.apply_action("call").apply_action("call")  # -> turn
+    state = state.deal_cards(board[3:4])
+    assert state.to_act == first_to_act(state.betting.street) == 1
+
+    state = state.apply_action("call").apply_action("call")  # -> river
+    state = state.deal_cards(board[4:5])
+    assert state.to_act == first_to_act(state.betting.street) == 1

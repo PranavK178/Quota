@@ -5,6 +5,12 @@ _STREET_BOARD_SIZE = {0: 0, 1: 3, 2: 4, 3: 5}
 _ACTION_CHARS = {"fold": "f", "call": "c", "raise": "r"}
 
 
+def first_to_act(street: int) -> int:
+    """Which player acts first on `street`: the button (0) preflop, the big
+    blind (1) on every street after -- the standard heads-up quirk."""
+    return 0 if street == 0 else 1
+
+
 class GameState:
     def __init__(
         self,
@@ -57,8 +63,7 @@ class GameState:
             and new_betting.street < 3
         ):
             next_street = new_betting.street + 1
-            to_act = 1  # first_to_act(next_street); see fix-action-order commit
-            new_betting = new_betting.next_street(next_street, to_act)
+            new_betting = new_betting.next_street(next_street, first_to_act(next_street))
             history_suffix += "/"
         return GameState(
             new_betting, list(self.board), self.hole_cards, self.history + history_suffix
