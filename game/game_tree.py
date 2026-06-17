@@ -1,4 +1,5 @@
 from game.betting import BettingState
+from game.evaluator import evaluate
 
 _STREET_BOARD_SIZE = {0: 0, 1: 3, 2: 4, 3: 5}
 _ACTION_CHARS = {"fold": "f", "call": "c", "raise": "r"}
@@ -68,3 +69,32 @@ class GameState:
         return GameState(
             self.betting, self.board + list(cards), self.hole_cards, self.history
         )
+
+    def utility(self, player: int) -> int:
+        """Net chips won (positive) or lost (negative) by `player` at this
+        terminal state. utility(0) + utility(1) always equals zero.
+
+        If the opponent folded, `player`'s net result is the chips they win
+        (or lose) relative to their own contribution. Otherwise, resolves by
+        showdown via game.evaluator.evaluate; a tied pot is split evenly,
+        with any odd remaining chip awarded to player 0.
+        """
+        contributions = self.betting.contributions
+        if self.betting.folded:
+            folder = self.betting.to_act
+            if player == folder:
+                return -contributions[player]
+            return contributions[folder]
+
+        pot = self.betting.pot
+        hand0 = evaluate(self.hole_cards[0] + self.board)
+        hand1 = evaluate(self.hole_cards[1] + self.board)
+        if hand0 == hand1:
+            half = pot // 2
+            winnings = [half + (pot % 2), half]
+        elif hand0 > hand1:
+            winnings = [pot, 0]
+        else:
+            winnings = [0, pot]
+        net = [winnings[0] - contributions[0], winnings[1] - contributions[1]]
+        return net[player]
