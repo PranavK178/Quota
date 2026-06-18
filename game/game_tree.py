@@ -19,6 +19,10 @@ class GameState:
         hole_cards: list[list[int]],
         history: str,
     ):
+        """A single node in the game tree: current betting state, community
+        cards revealed so far, both players' hole cards, and the action
+        history string so far (see the "Game Engine" section of README.md
+        for the exact history format)."""
         self.betting = betting
         self.board = board
         self.hole_cards = hole_cards
@@ -26,9 +30,11 @@ class GameState:
 
     @property
     def to_act(self) -> int:
+        """Index (0 or 1) of the player whose decision this is."""
         return self.betting.to_act
 
     def legal_actions(self) -> list[str]:
+        """Legal actions for the player to act; see BettingState.legal_actions."""
         return self.betting.legal_actions()
 
     def is_chance_node(self) -> bool:

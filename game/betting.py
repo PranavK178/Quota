@@ -22,6 +22,8 @@ class BettingState:
         street_contrib: list[int] | None = None,
         acted: list[bool] | None = None,
     ):
+        """Construct a BettingState directly. Prefer `BettingState.initial()`
+        for a fresh hand, or `apply()`/`next_street()` to derive a new state."""
         self.pot = pot
         self.street = street
         self.raises_this_street = raises_this_street
