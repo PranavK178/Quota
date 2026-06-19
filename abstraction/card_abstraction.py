@@ -75,3 +75,32 @@ def bucket_preflop(hole: list[int], equity_table: dict[str, float]) -> int:
     rank = classes_by_equity.index(hand_class)
     bucket = rank * NUM_PREFLOP_BUCKETS // len(classes_by_equity)
     return min(bucket, NUM_PREFLOP_BUCKETS - 1)
+
+
+def hand_strength_features(
+    hole: list[int], board: list[int], n_rollouts: int, rng: np.random.Generator
+) -> tuple[float, float]:
+    """Monte Carlo (E[HS], E[HS^2]) for a hole+board combo: average win
+    probability (1.0 win, 0.5 tie, 0.0 loss) over random completions of the
+    remaining board and a random opponent hand, and the average of that
+    outcome squared -- a larger gap between E[HS] and E[HS^2] signals a
+    higher-variance (drawing) hand relative to its current strength."""
+    used = set(hole) | set(board)
+    remaining = [c for c in range(52) if c not in used]
+    cards_needed = 2 + (5 - len(board))
+
+    outcomes = np.empty(n_rollouts)
+    for i in range(n_rollouts):
+        draw = rng.choice(remaining, size=cards_needed, replace=False)
+        opponent = draw[:2].tolist()
+        full_board = board + draw[2:].tolist()
+        my_hand = evaluate(hole + full_board)
+        opp_hand = evaluate(opponent + full_board)
+        if my_hand > opp_hand:
+            outcomes[i] = 1.0
+        elif my_hand == opp_hand:
+            outcomes[i] = 0.5
+        else:
+            outcomes[i] = 0.0
+
+    return float(outcomes.mean()), float((outcomes**2).mean())
