@@ -1,5 +1,6 @@
 import numpy as np
 
+from config import NUM_PREFLOP_BUCKETS
 from game.evaluator import evaluate
 
 _RANK_LABELS = "23456789TJQKA"
@@ -17,6 +18,16 @@ def canonical_preflop(hole: list[int]) -> str:
     hi, lo = max(rank_a, rank_b), min(rank_a, rank_b)
     suited = suit_a == suit_b
     return f"{_RANK_LABELS[hi]}{_RANK_LABELS[lo]}{'s' if suited else 'o'}"
+
+
+def all_preflop_classes() -> list[str]:
+    """All 169 canonical preflop class strings."""
+    classes = [label * 2 for label in _RANK_LABELS]
+    for hi in range(13):
+        for lo in range(hi):
+            classes.append(f"{_RANK_LABELS[hi]}{_RANK_LABELS[lo]}s")
+            classes.append(f"{_RANK_LABELS[hi]}{_RANK_LABELS[lo]}o")
+    return classes
 
 
 def _representative_hole(hand_class: str) -> list[int]:
@@ -54,3 +65,13 @@ def preflop_equity(hand_class: str, n_rollouts: int, rng: np.random.Generator) -
         elif my_hand == opp_hand:
             ties += 1
     return (wins + 0.5 * ties) / n_rollouts
+
+
+def bucket_preflop(hole: list[int], equity_table: dict[str, float]) -> int:
+    """Bucket a hole-card pair into one of NUM_PREFLOP_BUCKETS equity-sorted
+    groups (0 = weakest, NUM_PREFLOP_BUCKETS - 1 = strongest)."""
+    hand_class = canonical_preflop(hole)
+    classes_by_equity = sorted(equity_table, key=lambda c: equity_table[c])
+    rank = classes_by_equity.index(hand_class)
+    bucket = rank * NUM_PREFLOP_BUCKETS // len(classes_by_equity)
+    return min(bucket, NUM_PREFLOP_BUCKETS - 1)
