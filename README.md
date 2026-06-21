@@ -38,3 +38,26 @@ the turn, then check-check on the river, ending in a showdown.
 Because heads-up hold'em has a betting-order quirk, `first_to_act(street)`
 is the single source of truth for who acts first: the button (player 0)
 preflop, and the big blind (player 1) on every subsequent street.
+
+## Abstraction
+
+`abstraction/` reduces the game to a tractable size: `card_abstraction.py`
+buckets preflop hands into `NUM_PREFLOP_BUCKETS` equity-sorted groups and
+computes `hand_strength_features` (E[HS], E[HS^2]) for postflop hands;
+`kmeans.py` is a from-scratch Lloyd's-algorithm clustering implementation;
+`postflop_bucket.py` clusters sampled (hole, board) pairs into
+`NUM_POSTFLOP_BUCKETS` groups per street and caches the result.
+
+Running `info_set_count.py` exhaustively enumerates every distinct betting
+history reachable under `MAX_RAISES_PER_STREET`, giving:
+
+```
+distinct betting histories: 8200
+NUM_PREFLOP_BUCKETS=8 * NUM_POSTFLOP_BUCKETS^3=8000 * 8200 histories = 524,800,000
+```
+
+That is the abstracted game's information-set count: **~5.25 x 10^8**. The
+unabstracted game (real hole cards and boards, no bucketing) has on the
+order of **~3.16 x 10^17** information sets -- the abstraction shrinks the
+state space by roughly nine orders of magnitude, which is what makes
+tabular CFR tractable here.
