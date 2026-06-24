@@ -36,7 +36,12 @@ class Abstraction:
         )
 
     @classmethod
-    def load(cls, rng: np.random.Generator, cache_dir: str = "cache") -> "Abstraction":
+    def load(
+        cls,
+        rng: np.random.Generator,
+        cache_dir: str = "cache",
+        n_rollouts: int = POSTFLOP_ABSTRACTION_ROLLOUTS,
+    ) -> "Abstraction":
         """Load a previously built Abstraction from the cache/ directory
         produced by build_preflop_equity.py and build_abstraction_cache.py."""
         cache_path = Path(cache_dir)
@@ -48,4 +53,4 @@ class Abstraction:
             with open(cache_path / f"postflop_buckets_{street}.pkl", "rb") as f:
                 postflop_models[street] = pickle.load(f)
 
-        return cls(preflop_equity_table, postflop_models, rng)
+        return cls(preflop_equity_table, postflop_models, rng, n_rollouts=n_rollouts)

@@ -16,3 +16,16 @@ RANDOM_SEED = 42
 POSTFLOP_ABSTRACTION_SAMPLES = 500
 POSTFLOP_ABSTRACTION_ROLLOUTS = 200
 KMEANS_ITERS = 50
+
+# CFR chance nodes: enumerate every possible card deal (weighted by its
+# probability) only when there are at most this many; otherwise sample one
+# realization. Full-tree enumeration of e.g. C(48,3) flops is intractable,
+# so in practice every street samples.
+CFR_CHANCE_ENUMERATE_THRESHOLD = 5
+
+# Rollouts spent on a *live* (cache-miss) postflop bucket lookup during CFR
+# training itself. Kept much smaller than POSTFLOP_ABSTRACTION_ROLLOUTS
+# (used once, offline, to build the reference cache) because vanilla CFR's
+# full action-tree recursion calls this on the hot path many times per
+# training iteration; a coarser live estimate is an acceptable tradeoff.
+CFR_LIVE_ROLLOUTS = 20

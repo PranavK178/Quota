@@ -43,6 +43,11 @@ class GameState:
             return False
         return len(self.board) < _STREET_BOARD_SIZE[self.betting.street]
 
+    def cards_needed_for_chance(self) -> int:
+        """How many community cards remain to be dealt for the current
+        street (valid when `is_chance_node()` is True)."""
+        return _STREET_BOARD_SIZE[self.betting.street] - len(self.board)
+
     def is_terminal(self) -> bool:
         """True if a fold occurred, or river betting has closed."""
         if self.betting.folded:
@@ -81,7 +86,7 @@ class GameState:
             self.betting, self.board + list(cards), self.hole_cards, self.history
         )
 
-    def utility(self, player: int) -> int:
+    def utility(self, player: int, showdown_cache: dict | None = None) -> int:
         """Net chips won (positive) or lost (negative) by `player` at this
         terminal state. utility(0) + utility(1) always equals zero.
 
@@ -89,6 +94,11 @@ class GameState:
         (or lose) relative to their own contribution. Otherwise, resolves by
         showdown via game.evaluator.evaluate; a tied pot is split evenly,
         with any odd remaining chip awarded to player 0.
+
+        `showdown_cache`, if given, memoizes each player's hand evaluation by
+        (hole, board) -- across one CFR training iteration, hole cards and
+        the final board are fixed, so many terminal histories share the same
+        showdown and would otherwise re-evaluate it redundantly.
         """
         contributions = self.betting.contributions
         if self.betting.folded:
@@ -98,8 +108,8 @@ class GameState:
             return contributions[folder]
 
         pot = self.betting.pot
-        hand0 = evaluate(self.hole_cards[0] + self.board)
-        hand1 = evaluate(self.hole_cards[1] + self.board)
+        hand0 = self._evaluate_hand(0, showdown_cache)
+        hand1 = self._evaluate_hand(1, showdown_cache)
         if hand0 == hand1:
             half = pot // 2
             winnings = [half + (pot % 2), half]
@@ -109,3 +119,11 @@ class GameState:
             winnings = [0, pot]
         net = [winnings[0] - contributions[0], winnings[1] - contributions[1]]
         return net[player]
+
+    def _evaluate_hand(self, player: int, showdown_cache: dict | None) -> tuple:
+        if showdown_cache is None:
+            return evaluate(self.hole_cards[player] + self.board)
+        key = (tuple(sorted(self.hole_cards[player])), tuple(sorted(self.board)))
+        if key not in showdown_cache:
+            showdown_cache[key] = evaluate(self.hole_cards[player] + self.board)
+        return showdown_cache[key]

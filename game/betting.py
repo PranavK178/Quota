@@ -1,5 +1,3 @@
-import copy
-
 from config import BIG_BET, BIG_BLIND, MAX_RAISES_PER_STREET, SMALL_BET, SMALL_BLIND
 
 
@@ -75,7 +73,16 @@ class BettingState:
 
     def apply(self, action: str) -> "BettingState":
         """Return a new BettingState reflecting `action`. Immutable style."""
-        new = copy.deepcopy(self)
+        new = BettingState(
+            pot=self.pot,
+            street=self.street,
+            raises_this_street=self.raises_this_street,
+            to_act=self.to_act,
+            folded=self.folded,
+            contributions=list(self.contributions),
+            street_contrib=list(self.street_contrib),
+            acted=list(self.acted),
+        )
         if action == "fold":
             new.folded = True
             return new

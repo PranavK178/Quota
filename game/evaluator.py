@@ -1,14 +1,12 @@
-from collections import Counter
 from itertools import combinations
 
 
-def _straight_high(ranks: list[int]) -> int | None:
-    distinct = sorted(set(ranks))
-    if 12 in distinct:
-        distinct = [-1] + distinct
+def _straight_high(distinct_ranks: list[int]) -> int | None:
+    if 12 in distinct_ranks:
+        distinct_ranks = [-1] + distinct_ranks
     best = None
-    for i in range(len(distinct) - 4):
-        window = distinct[i : i + 5]
+    for i in range(len(distinct_ranks) - 4):
+        window = distinct_ranks[i : i + 5]
         if window[-1] - window[0] == 4:
             best = window[-1]
     return best
@@ -18,13 +16,19 @@ def _score_5(cards: list[int]) -> tuple:
     ranks = [c // 4 for c in cards]
     suits = [c % 4 for c in cards]
 
-    is_flush = len(set(suits)) == 1
-    straight_high = _straight_high(ranks)
+    is_flush = suits[0] == suits[1] == suits[2] == suits[3] == suits[4]
 
-    rank_counts = Counter(ranks)
-    groups = sorted(rank_counts.items(), key=lambda item: (-item[1], -item[0]))
-    counts = [count for _, count in groups]
-    ordered_ranks = [rank for rank, _ in groups]
+    count_by_rank = [0] * 13
+    for r in ranks:
+        count_by_rank[r] += 1
+    distinct_ranks = sorted(r for r in range(13) if count_by_rank[r])
+    straight_high = _straight_high(distinct_ranks) if len(distinct_ranks) >= 5 else None
+
+    groups = sorted(
+        ((count_by_rank[r], r) for r in distinct_ranks), key=lambda g: (-g[0], -g[1])
+    )
+    counts = [count for count, _ in groups]
+    ordered_ranks = [rank for _, rank in groups]
 
     if straight_high is not None and is_flush:
         return (8, straight_high)

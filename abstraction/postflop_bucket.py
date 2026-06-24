@@ -70,10 +70,14 @@ def bucket_postflop(
 ) -> int:
     """Bucket a (hole, board) pair using a built model: an exact cache hit
     if this pair was sampled, otherwise the nearest centroid to freshly
-    computed hand_strength_features."""
+    computed hand_strength_features. Live computations are memoized back
+    into `model["lookup"]` in place, since the same (hole, board) pair is
+    revisited many times across a single hand's betting tree."""
     key = (tuple(sorted(hole)), tuple(sorted(board)))
     if key in model["lookup"]:
         return model["lookup"][key]
     features = np.array(hand_strength_features(hole, board, n_rollouts, rng))
     distances = np.linalg.norm(model["centroids"] - features, axis=1)
-    return int(np.argmin(distances))
+    bucket = int(np.argmin(distances))
+    model["lookup"][key] = bucket
+    return bucket
