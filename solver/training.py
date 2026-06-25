@@ -42,7 +42,7 @@ def run_cfr_training(
         deck.shuffle()
         hole_cards = [deck.deal(2), deck.deal(2)]
         state = GameState(BettingState.initial(), [], hole_cards, "")
-        cfr(state, [1.0, 1.0], abstraction, info_sets)
+        cfr(state, [1.0, 1.0], abstraction, info_sets, iteration=i)
 
         if checkpoint_every and i % checkpoint_every == 0:
             save_checkpoint(info_sets, i, checkpoint_dir)

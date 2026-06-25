@@ -28,6 +28,7 @@ def _handle_chance_node(
     info_sets: dict[str, InfoSet],
     chance_cache: dict[int, list[int]],
     showdown_cache: dict,
+    iteration: int,
 ) -> np.ndarray:
     """Enumerate every possible card deal (weighted by its probability) if
     there are few enough, otherwise sample one realization -- full
@@ -45,7 +46,9 @@ def _handle_chance_node(
     street = state.betting.street
     if street in chance_cache:
         next_state = state.deal_cards(chance_cache[street])
-        return cfr(next_state, reach, abstraction, info_sets, chance_cache, showdown_cache)
+        return cfr(
+            next_state, reach, abstraction, info_sets, chance_cache, showdown_cache, iteration
+        )
 
     remaining = _remaining_deck(state)
     k = state.cards_needed_for_chance()
@@ -57,14 +60,22 @@ def _handle_chance_node(
         for combo in combinations(remaining, k):
             next_state = state.deal_cards(list(combo))
             result += weight * cfr(
-                next_state, reach, abstraction, info_sets, chance_cache, showdown_cache
+                next_state,
+                reach,
+                abstraction,
+                info_sets,
+                chance_cache,
+                showdown_cache,
+                iteration,
             )
         return result
 
     sampled = abstraction.rng.choice(remaining, size=k, replace=False).tolist()
     chance_cache[street] = sampled
     next_state = state.deal_cards(sampled)
-    return cfr(next_state, reach, abstraction, info_sets, chance_cache, showdown_cache)
+    return cfr(
+        next_state, reach, abstraction, info_sets, chance_cache, showdown_cache, iteration
+    )
 
 
 def cfr(
@@ -74,13 +85,24 @@ def cfr(
     info_sets: dict[str, InfoSet],
     chance_cache: dict[int, list[int]] | None = None,
     showdown_cache: dict | None = None,
+    iteration: int = 1,
 ) -> np.ndarray:
-    """Vanilla CFR over the abstracted HULHE game tree. Returns the expected
-    utility vector [u0, u1] for this subtree, given each player's reach
-    probability to this node. `chance_cache` and `showdown_cache` are
-    internal (see `_handle_chance_node` / `GameState.utility`) and should be
-    left as None by callers -- fresh ones are created per top-level call,
-    i.e. per training iteration."""
+    """CFR+ over the abstracted HULHE game tree. Returns the expected utility
+    vector [u0, u1] for this subtree, given each player's reach probability
+    to this node.
+
+    `iteration` (1-indexed) drives the three CFR+ refinements over vanilla
+    CFR: (1) regret_sum is floored at zero after every update (negative
+    regret is discarded immediately), (2) only one player's regrets are
+    updated per iteration, alternating by iteration parity, and (3)
+    strategy_sum accumulates weighted linearly by `iteration` rather than
+    uniformly, so later (more converged) iterations count for more.
+
+    `chance_cache` and `showdown_cache` are internal (see
+    `_handle_chance_node` / `GameState.utility`) and should be left as None
+    by callers -- fresh ones are created per top-level call, i.e. per
+    training iteration.
+    """
     if chance_cache is None:
         chance_cache = {}
     if showdown_cache is None:
@@ -93,7 +115,7 @@ def cfr(
 
     if state.is_chance_node():
         return _handle_chance_node(
-            state, reach, abstraction, info_sets, chance_cache, showdown_cache
+            state, reach, abstraction, info_sets, chance_cache, showdown_cache, iteration
         )
 
     player = state.to_act
@@ -113,14 +135,19 @@ def cfr(
             info_sets,
             chance_cache,
             showdown_cache,
+            iteration,
         )
 
     node_util = (strategy[:, None] * action_utils).sum(axis=0)
 
-    cf_reach = reach[1 - player]
-    for i in range(len(legal_actions)):
-        regret = action_utils[i][player] - node_util[player]
-        info_set.regret_sum[i] += cf_reach * regret
-    info_set.strategy_sum += reach[player] * strategy
+    update_player = iteration % 2
+    if player == update_player:
+        cf_reach = reach[1 - player]
+        for i in range(len(legal_actions)):
+            regret = action_utils[i][player] - node_util[player]
+            info_set.regret_sum[i] += cf_reach * regret
+        info_set.regret_sum = np.maximum(info_set.regret_sum, 0)
+
+    info_set.strategy_sum += iteration * reach[player] * strategy
 
     return node_util
