@@ -61,3 +61,33 @@ unabstracted game (real hole cards and boards, no bucketing) has on the
 order of **~3.16 x 10^17** information sets -- the abstraction shrinks the
 state space by roughly nine orders of magnitude, which is what makes
 tabular CFR tractable here.
+
+## Training
+
+`train.py` runs CFR+ (`solver/cfr.py`) for `CFR_ITERATIONS = 100,000`
+hands, checkpointing every `CHECKPOINT_EVERY = 5,000` iterations to
+`checkpoints/strategy_{iter}.pkl`, and saves the converged average strategy
+to `checkpoints/final_strategy.pkl`.
+
+The actual training run for this project's checkpoints hit a background
+process interruption partway through (once, at iteration 20,000, from an
+infrastructure time limit -- not a training bug: `info_sets` had already
+plateaued at its final size by then, so no progress was lost) and was
+resumed from its last checkpoint in four further chunks. Summing the
+measured wall-clock time of every chunk (using each chunk's own timed run,
+and the interval to the first checkpoint for the initial segment):
+
+```
+0      -> 20,000   ~1,800.0s  (to first checkpoint before the interruption)
+20,000 -> 40,000   1,986.8s
+40,000 -> 60,000   3,849.2s
+60,000 -> 80,000   1,798.3s
+80,000 -> 100,000  1,787.8s
+-----------------------------
+total              11,222.1s  (~3.1 hours) for 100,000 CFR+ iterations
+```
+
+The final trained strategy has **163,880** populated information sets (out
+of the abstracted game's theoretical ~5.25 x 10^8 -- only the region of
+bucket/history space actually reached by 100,000 sampled hands gets
+populated) and loads back correctly via `solver.strategy.load_strategy`.
