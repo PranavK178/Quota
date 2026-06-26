@@ -32,12 +32,21 @@ def run_cfr_training(
     rng: np.random.Generator,
     checkpoint_every: int | None = None,
     checkpoint_dir: str = "checkpoints",
+    info_sets: dict[str, InfoSet] | None = None,
+    start_iteration: int = 1,
 ) -> dict[str, InfoSet]:
     """Run `iterations` CFR training hands, dealing a fresh random hand each
     time, checkpointing every `checkpoint_every` iterations (if given) so a
-    long run survives interruption."""
-    info_sets: dict[str, InfoSet] = {}
-    for i in range(1, iterations + 1):
+    long run survives interruption.
+
+    Pass `info_sets` (e.g. loaded from a checkpoint) and `start_iteration`
+    to resume an interrupted run rather than starting from scratch --
+    `start_iteration` keeps CFR+'s iteration-weighted averaging consistent
+    across the resumption.
+    """
+    if info_sets is None:
+        info_sets = {}
+    for i in range(start_iteration, start_iteration + iterations):
         deck = Deck(rng)
         deck.shuffle()
         hole_cards = [deck.deal(2), deck.deal(2)]
