@@ -24,10 +24,14 @@ def _play_hand(agents: list, rng: np.random.Generator) -> float:
 
 
 def run_match(agent_a, agent_b, n_hands: int, rng: np.random.Generator) -> list[float]:
-    """Play `n_hands` hands between `agent_a` and `agent_b`. Returns
-    agent_a's winnings per hand, in big blinds."""
+    """Play `n_hands` hands between `agent_a` and `agent_b`, alternating who
+    is the button (player 0) each hand so neither is stuck out of position.
+    Returns agent_a's winnings per hand, in big blinds, regardless of seat."""
     winnings = []
-    for _ in range(n_hands):
-        utility_p0 = _play_hand([agent_a, agent_b], rng)
-        winnings.append(utility_p0 / BIG_BLIND)
+    for i in range(n_hands):
+        agent_a_is_button = i % 2 == 0
+        agents = [agent_a, agent_b] if agent_a_is_button else [agent_b, agent_a]
+        utility_p0 = _play_hand(agents, rng)
+        utility_a = utility_p0 if agent_a_is_button else -utility_p0
+        winnings.append(utility_a / BIG_BLIND)
     return winnings
