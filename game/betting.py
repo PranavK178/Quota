@@ -54,6 +54,11 @@ class BettingState:
         opponent = 1 - self.to_act
         return self.street_contrib[opponent] - self.street_contrib[self.to_act]
 
+    def to_call(self) -> int:
+        """Chips the player to act must add to match the current bet (0 if
+        checking is free)."""
+        return self._to_call()
+
     def _bet_size(self) -> int:
         return SMALL_BET if self.street in (0, 1) else BIG_BET
 
