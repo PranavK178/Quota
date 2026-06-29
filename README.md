@@ -1,159 +1,170 @@
 # Quota
 
-Quota is a heads-up limit hold'em (HULHE) poker agent trained via Counterfactual Regret Minimization (CFR), built with Python 3.11+ and NumPy, using original from-scratch implementations of the game engine, hand evaluator, card abstraction, and CFR solver.
+Quota is a from-scratch implementation of a heads-up limit hold'em poker
+agent, trained with Counterfactual Regret Minimization (CFR). It's a
+solo project built to actually understand how game-theoretic poker
+solvers work, rather than to build a state-of-the-art player: the game
+engine, hand evaluator, hand abstraction, and CFR solver are all
+original code (Python 3.11+ and NumPy only — no poker libraries, no
+scikit-learn).
 
-Status: in progress
+Status: complete — trained, evaluated, and playable from the command line.
 
-## Game Engine
+## Why this exists
 
-The game engine lives in `game/`: `deck.py` (card representation and shuffling),
-`evaluator.py` (7-card hand evaluation), `betting.py` (single-street betting
-rules), and `game_tree.py` (`GameState`, which ties a street's betting to the
-board and hole cards).
+Heads-up limit hold'em is the smallest full variant of poker that's still
+genuinely hard to solve, which makes it a good target for learning CFR:
+the rules are simple enough to implement in an afternoon, but the game
+tree is still far too large to solve exactly (see "The size problem"
+below), so you have to deal with the same abstraction and approximation
+tradeoffs that real poker solvers face. Kuhn poker — a tiny 3-card
+toy version — is used along the way to check that the CFR implementation
+itself is correct before pointing it at the much bigger real game.
 
-Cards are integers 0-51, with `rank = card // 4` (0=2 ... 12=Ace) and
-`suit = card % 4`.
+## How it works, briefly
 
-### `history` string format
+If you don't know poker or CFR, here's the short version:
 
-`GameState.history` is a stable, machine-parseable record of every action
-taken in a hand. It is a contract later phases (abstraction, CFR, agents)
-rely on:
+- **The game engine** (`game/`) plays out hands: shuffling, dealing,
+  betting (fold/call/raise), and scoring the best 5-card hand out of a
+  player's 7 available cards (2 hole cards + 5 community cards).
+- **The size problem**: a real hand of hold'em has an astronomical
+  number of distinct situations a player could be in (roughly 3.16×10¹⁷),
+  because there are so many combinations of hole cards, board cards, and
+  betting sequences. No table-based algorithm can hold that many entries
+  in memory, so the game first gets simplified.
+- **Abstraction** (`abstraction/`) does that simplification: instead of
+  treating every exact hand as unique, similar hands get grouped into
+  a small number of buckets. Preflop, hands are sorted by their raw
+  equity (win probability) into 8 buckets — pocket aces and pocket kings
+  land in the same top bucket, for example. Postflop, hands are
+  described by two features — expected win rate and its square, which
+  captures how "risky" a hand is — and grouped into 20 buckets per street
+  using k-means clustering, implemented from scratch. This shrinks the
+  problem from ~3.16×10¹⁷ situations down to about 5.25×10⁸, which is
+  small enough to actually train against.
+- **CFR / CFR+** (`solver/`) is the learning algorithm. It works by
+  having the agent play itself over and over, and after every hand,
+  asking: "for each decision I could have made, how much better or worse
+  would that have gone?" Actions that would have done better accumulate
+  positive *regret*, and future strategies shift toward whatever has the
+  least regret. Repeated enough times, this provably converges toward a
+  Nash equilibrium — a strategy that can't be exploited by any single
+  fixed counter-strategy. CFR+ is a refinement (regret floored at zero,
+  alternating updates between players, more weight on later iterations)
+  that converges faster in practice.
+- **Agents and evaluation** (`agents/`, `eval/`) wrap the trained
+  strategy into something that can actually play, and pit it against
+  simple baseline opponents (a random player, a player that never folds,
+  and a hand-coded equity-threshold player) over thousands of hands to
+  see if the training actually produced something good.
 
-- One character per betting action: `f` = fold, `c` = call or check,
-  `r` = raise.
-- Streets are separated by `/`. A `/` is appended immediately when an
-  action closes betting on the current street (i.e. it marks the
-  transition, not a separate action).
-- There is no character for a chance node (community cards being dealt) --
-  only betting actions appear in the string. `GameState.is_chance_node()`
-  tells you when the engine is waiting on `deal_cards(...)` before the next
-  betting action can be applied.
+## Quickstart
 
-Example: `"rc/crc/cc/cc"` reads as preflop raise-call (button raises, big
-blind calls, closing preflop and moving to the flop), then on the flop the
-big blind bets and the button calls (closing the flop), then check-check on
-the turn, then check-check on the river, ending in a showdown.
+```bash
+git clone <this-repo-url>
+cd Quota
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 
-Because heads-up hold'em has a betting-order quirk, `first_to_act(street)`
-is the single source of truth for who acts first: the button (player 0)
-preflop, and the big blind (player 1) on every subsequent street.
+pytest -q                          # optional: confirm everything passes
 
-## Abstraction
+# cache/ and checkpoints/ are gitignored (regenerated, not shipped), so a
+# fresh clone needs to build them once:
+python3 build_preflop_equity.py     # -> cache/preflop_equity.pkl
+python3 build_abstraction_cache.py  # -> cache/postflop_buckets_{1,2,3}.pkl
+python3 train.py                    # trains CFR_ITERATIONS hands (config.py);
+                                     # takes hours -- writes
+                                     # checkpoints/final_strategy.pkl
 
-`abstraction/` reduces the game to a tractable size: `card_abstraction.py`
-buckets preflop hands into `NUM_PREFLOP_BUCKETS` equity-sorted groups and
-computes `hand_strength_features` (E[HS], E[HS^2]) for postflop hands;
-`kmeans.py` is a from-scratch Lloyd's-algorithm clustering implementation;
-`postflop_bucket.py` clusters sampled (hole, board) pairs into
-`NUM_POSTFLOP_BUCKETS` groups per street and caches the result.
-
-Running `info_set_count.py` exhaustively enumerates every distinct betting
-history reachable under `MAX_RAISES_PER_STREET`, giving:
-
-```
-distinct betting histories: 8200
-NUM_PREFLOP_BUCKETS=8 * NUM_POSTFLOP_BUCKETS^3=8000 * 8200 histories = 524,800,000
-```
-
-That is the abstracted game's information-set count: **~5.25 x 10^8**. The
-unabstracted game (real hole cards and boards, no bucketing) has on the
-order of **~3.16 x 10^17** information sets -- the abstraction shrinks the
-state space by roughly nine orders of magnitude, which is what makes
-tabular CFR tractable here.
-
-## Training
-
-`train.py` runs CFR+ (`solver/cfr.py`) for `CFR_ITERATIONS = 100,000`
-hands, checkpointing every `CHECKPOINT_EVERY = 5,000` iterations to
-`checkpoints/strategy_{iter}.pkl`, and saves the converged average strategy
-to `checkpoints/final_strategy.pkl`.
-
-The actual training run for this project's checkpoints hit a background
-process interruption partway through (once, at iteration 20,000, from an
-infrastructure time limit -- not a training bug: `info_sets` had already
-plateaued at its final size by then, so no progress was lost) and was
-resumed from its last checkpoint in four further chunks. Summing the
-measured wall-clock time of every chunk (using each chunk's own timed run,
-and the interval to the first checkpoint for the initial segment):
-
-```
-0      -> 20,000   ~1,800.0s  (to first checkpoint before the interruption)
-20,000 -> 40,000   1,986.8s
-40,000 -> 60,000   3,849.2s
-60,000 -> 80,000   1,798.3s
-80,000 -> 100,000  1,787.8s
------------------------------
-total              11,222.1s  (~3.1 hours) for 100,000 CFR+ iterations
+python3 play.py                     # play one hand against the trained agent
 ```
 
-The final trained strategy has **163,880** populated information sets (out
-of the abstracted game's theoretical ~5.25 x 10^8 -- only the region of
-bucket/history space actually reached by 100,000 sampled hands gets
-populated) and loads back correctly via `solver.strategy.load_strategy`.
+`play.py` deals you two hole cards, prompts you for `fold`/`call`/`raise`
+at each of your decision points, prints the board as it's revealed and
+the CFR agent's actions, and reports the hand's result at showdown or
+fold.
 
-### Investigating the loss to HeuristicAgent
+## Project layout
 
-`eval_vs_heuristic.py` initially showed CFRAgent at -39.8 +/- 47.9 mbb/hand
-against HeuristicAgent -- a loss on paper, despite crushing both
-RandomAgent (+886.1 +/- 35.2 mbb/hand) and CallStationAgent
-(+422.2 +/- 42.4 mbb/hand) by wide, clearly significant margins. Per the
-build plan's checklist:
+```
+game/            engine: deck, 7-card evaluator, betting rules, GameState
+abstraction/     preflop equity buckets, postflop hand-strength features,
+                 from-scratch k-means, bucket caching
+solver/          InfoSet, regret matching, CFR/CFR+, checkpointing,
+                 strategy save/load
+toy/             isolated Kuhn poker CFR (used to validate the algorithm)
+agents/          CFRAgent, RandomAgent, CallStationAgent, HeuristicAgent
+eval/            match runner + mbb/hand win-rate metrics
+tests/           one test module per source module, pytest
 
-1. **Kuhn convergence still holds.** Re-running the Commit 30 check (Jack
-   bet frequency in [0, 0.34], King's bet frequency > Queen's) against a
-   fresh 20,000-iteration run still passes -- the CFR/CFR+ implementation
-   itself is not the problem.
-2. **Bucket coarseness.** Tried raising the live postflop-bucket rollout
-   count 10x (20 -> 200) at evaluation time, on the theory that noisy
-   Monte Carlo bucket assignment was costing CFRAgent equity. This made
-   the result *worse*, not better (-86.4 +/- 47.0 mbb/hand, now a
-   statistically significant loss) -- ruling out rollout noise as the
-   explanation and reverted.
-3. **`CFR_ITERATIONS` sufficiency.** Average regret magnitude (`|regret_sum|
-   / iteration`, sampled across checkpoints from iteration 5,000 to
-   100,000) decreases monotonically from ~2.2 x 10^-4 to ~4.1 x 10^-5, the
-   expected CFR+ convergence signature -- 100,000 iterations was enough to
-   converge *given this abstraction*.
+train.py                     run full CFR+ training
+play.py                      human-vs-CFRAgent CLI
+build_preflop_equity.py      precompute preflop equity table
+build_abstraction_cache.py   precompute postflop bucket models
+info_set_count.py            print the abstracted game's information-set count
+eval_vs_*.py                 50k-hand evaluation matches against each baseline
+config.py                    all the numeric knobs (bucket counts, bet sizes,
+                              CFR iterations, random seed, ...)
+```
 
-With the algorithm and iteration count both cleared, the -39.8 mbb/hand
-result is retained deliberately rather than "fixed": its 95% confidence
-interval (+/-47.9) fully contains zero, so it is not distinguishable from
-breakeven at this sample size, unlike the two clearly-positive matchups.
-The most plausible remaining explanation is the abstraction itself --
-`NUM_POSTFLOP_BUCKETS = 20` deliberately trades exploitability for a
-tractable table size (see "Abstraction" above), and a hand-tuned,
-deterministic equity-threshold bot is exactly the kind of opponent that
-can find the seams between coarse buckets that a less mechanical opponent
-would not. That is a documented abstraction-coarseness/exploitability
-tradeoff, not a bug.
+`cache/`, `checkpoints/`, and `results/` are gitignored — they hold
+generated artifacts (precomputed tables, training checkpoints, and match
+results), not source.
 
 ## Results
 
-Every number below is pulled directly from an actual run's output (`info_set_count.py`,
-the `train.py` log, and `results/*.json` from `eval_vs_random.py` /
-`eval_vs_callstation.py` / `eval_vs_heuristic.py`) -- none are estimated.
+The trained agent was evaluated over 50,000 hands against each baseline
+(alternating who's on the button each hand, to cancel out positional
+bias), reported in mbb/hand — thousandths of a big blind per hand, the
+standard poker win-rate unit — with a 95% confidence interval:
 
-| | |
+| Opponent | mbb/hand |
 |---|---|
-| Distinct betting histories | 8,200 |
-| Abstracted information sets | 524,800,000 (~5.25 x 10^8) |
-| Unabstracted information sets | ~3.16 x 10^17 |
-| CFR+ training iterations | 100,000 |
-| Training wall-clock time | 11,222.1s (~3.1 hours) |
-| Populated information sets (trained strategy) | 163,880 |
+| Random actions | +886 ± 35 |
+| Never folds | +422 ± 42 |
+| Equity-threshold heuristic | −40 ± 48 |
 
-50,000-hand evaluation matches (`eval/match_runner.py`, alternating button
-position each hand, `eval/metrics.py` for mbb/hand +/- 95% CI):
+Against the two simple baselines, the trained agent wins decisively and
+by a wide enough margin that it's clearly not noise. Against the
+hand-coded heuristic, the result is a small negative that isn't actually
+distinguishable from breakeven — the confidence interval comfortably
+includes zero.
 
-| Opponent | mbb/hand | 95% CI |
-|---|---|---|
-| RandomAgent | +886.1 | +/- 35.2 |
-| CallStationAgent | +422.2 | +/- 42.4 |
-| HeuristicAgent | -39.8 | +/- 47.9 |
+That third result got investigated rather than dismissed: Kuhn poker's
+known equilibrium was re-checked (still holds, so the core CFR/CFR+ code
+is fine), the average regret across training was confirmed to be
+decreasing the way it's supposed to (so 100,000 iterations was enough
+to converge), and increasing the accuracy of the live hand-strength
+estimate used during evaluation was tried as a fix — which made the
+result *worse*, ruling out noise as the explanation. The most plausible
+remaining cause is the abstraction itself: bucketing every postflop hand
+into just 20 groups per street necessarily blurs together hands that
+play differently, and a deterministic, mechanical opponent is exactly
+the kind of player that can find those seams. That's a real limitation
+of a fairly coarse abstraction, not a training bug — and the honest
+result is more useful here than a cherry-picked one.
 
-CFRAgent beats both baseline agents by wide, statistically significant
-margins. Against HeuristicAgent the result is a small, not-statistically-
-significant negative (see "Investigating the loss to HeuristicAgent"
-above) -- a documented abstraction-coarseness tradeoff rather than a
-training failure.
+One other thing worth mentioning: the actual training run for these
+numbers (100,000 CFR+ iterations, about 3.1 hours of compute) got killed
+partway through by a background-process time limit and had to be resumed
+from its last checkpoint — which is exactly what the checkpointing was
+built for.
+
+## The `history` string format
+
+`GameState.history` records every action taken in a hand as a short
+string, and it's the contract the abstraction, CFR solver, and agents
+all rely on to key their lookups:
+
+- One character per betting action: `f` = fold, `c` = call or check,
+  `r` = raise.
+- Streets are separated by `/`, appended the moment an action closes
+  betting on the current street.
+- Chance events (community cards being dealt) don't get a character —
+  only betting actions appear in the string.
+
+For example, `"rc/crc/cc/cc"` reads as: preflop raise-call (closing
+preflop), a flop bet-call (closing the flop), then check-check on both
+the turn and the river, ending in a showdown.
