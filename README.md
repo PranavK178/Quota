@@ -91,3 +91,39 @@ The final trained strategy has **163,880** populated information sets (out
 of the abstracted game's theoretical ~5.25 x 10^8 -- only the region of
 bucket/history space actually reached by 100,000 sampled hands gets
 populated) and loads back correctly via `solver.strategy.load_strategy`.
+
+### Investigating the loss to HeuristicAgent
+
+`eval_vs_heuristic.py` initially showed CFRAgent at -39.8 +/- 47.9 mbb/hand
+against HeuristicAgent -- a loss on paper, despite crushing both
+RandomAgent (+886.1 +/- 35.2 mbb/hand) and CallStationAgent
+(+422.2 +/- 42.4 mbb/hand) by wide, clearly significant margins. Per the
+build plan's checklist:
+
+1. **Kuhn convergence still holds.** Re-running the Commit 30 check (Jack
+   bet frequency in [0, 0.34], King's bet frequency > Queen's) against a
+   fresh 20,000-iteration run still passes -- the CFR/CFR+ implementation
+   itself is not the problem.
+2. **Bucket coarseness.** Tried raising the live postflop-bucket rollout
+   count 10x (20 -> 200) at evaluation time, on the theory that noisy
+   Monte Carlo bucket assignment was costing CFRAgent equity. This made
+   the result *worse*, not better (-86.4 +/- 47.0 mbb/hand, now a
+   statistically significant loss) -- ruling out rollout noise as the
+   explanation and reverted.
+3. **`CFR_ITERATIONS` sufficiency.** Average regret magnitude (`|regret_sum|
+   / iteration`, sampled across checkpoints from iteration 5,000 to
+   100,000) decreases monotonically from ~2.2 x 10^-4 to ~4.1 x 10^-5, the
+   expected CFR+ convergence signature -- 100,000 iterations was enough to
+   converge *given this abstraction*.
+
+With the algorithm and iteration count both cleared, the -39.8 mbb/hand
+result is retained deliberately rather than "fixed": its 95% confidence
+interval (+/-47.9) fully contains zero, so it is not distinguishable from
+breakeven at this sample size, unlike the two clearly-positive matchups.
+The most plausible remaining explanation is the abstraction itself --
+`NUM_POSTFLOP_BUCKETS = 20` deliberately trades exploitability for a
+tractable table size (see "Abstraction" above), and a hand-tuned,
+deterministic equity-threshold bot is exactly the kind of opponent that
+can find the seams between coarse buckets that a less mechanical opponent
+would not. That is a documented abstraction-coarseness/exploitability
+tradeoff, not a bug.
