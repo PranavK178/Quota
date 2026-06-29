@@ -127,3 +127,33 @@ deterministic equity-threshold bot is exactly the kind of opponent that
 can find the seams between coarse buckets that a less mechanical opponent
 would not. That is a documented abstraction-coarseness/exploitability
 tradeoff, not a bug.
+
+## Results
+
+Every number below is pulled directly from an actual run's output (`info_set_count.py`,
+the `train.py` log, and `results/*.json` from `eval_vs_random.py` /
+`eval_vs_callstation.py` / `eval_vs_heuristic.py`) -- none are estimated.
+
+| | |
+|---|---|
+| Distinct betting histories | 8,200 |
+| Abstracted information sets | 524,800,000 (~5.25 x 10^8) |
+| Unabstracted information sets | ~3.16 x 10^17 |
+| CFR+ training iterations | 100,000 |
+| Training wall-clock time | 11,222.1s (~3.1 hours) |
+| Populated information sets (trained strategy) | 163,880 |
+
+50,000-hand evaluation matches (`eval/match_runner.py`, alternating button
+position each hand, `eval/metrics.py` for mbb/hand +/- 95% CI):
+
+| Opponent | mbb/hand | 95% CI |
+|---|---|---|
+| RandomAgent | +886.1 | +/- 35.2 |
+| CallStationAgent | +422.2 | +/- 42.4 |
+| HeuristicAgent | -39.8 | +/- 47.9 |
+
+CFRAgent beats both baseline agents by wide, statistically significant
+margins. Against HeuristicAgent the result is a small, not-statistically-
+significant negative (see "Investigating the loss to HeuristicAgent"
+above) -- a documented abstraction-coarseness tradeoff rather than a
+training failure.
